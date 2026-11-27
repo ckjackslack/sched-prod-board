@@ -19,6 +19,9 @@ const rows = new Map();
 /** The row the pointer went down on. A refresh can move the list between the
  *  press and the release, so the ack belongs to the row that was pressed. */
 let pressedId = null;
+/** Set when the pointer already took an incident, so the click that follows
+ *  does not take it a second time. */
+let takenByPointerAt = 0;
 
 function esc(value) {
   return String(value).replace(
@@ -101,15 +104,7 @@ async function refresh() {
   loader?.remove();
 }
 
-list.addEventListener('pointerdown', (event) => {
-  const button = event.target.closest('[data-testid="ack"]');
-  pressedId = button ? button.dataset.id : null;
-});
-
-list.addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-testid="ack"]');
-  const id = pressedId ?? button?.dataset.id ?? null;
-  pressedId = null;
+async function takeIncident(id, button) {
   if (!id) return;
   if (button) button.disabled = true;
   try {
@@ -121,6 +116,29 @@ list.addEventListener('click', async (event) => {
     if (button) button.disabled = false;
   }
   render();
+}
+
+list.addEventListener('pointerdown', (event) => {
+  const button = event.target.closest('[data-testid="ack"]');
+  pressedId = button ? button.dataset.id : null;
+  console.info('press', pressedId);
+});
+
+list.addEventListener('pointerup', (event) => {
+  const id = pressedId;
+  pressedId = null;
+  if (!id) return;
+  // Released off the list: that is not a click on the button.
+  if (!list.contains(event.target)) return;
+  takenByPointerAt = Date.now();
+  console.info('release', id, 'on', event.target.dataset?.id ?? event.target.tagName);
+  takeIncident(id);
+});
+
+list.addEventListener('click', async (event) => {
+  if (Date.now() - takenByPointerAt < 1000) return;
+  const button = event.target.closest('[data-testid="ack"]');
+  await takeIncident(button?.dataset.id ?? null, button);
 });
 
 try {
