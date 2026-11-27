@@ -133,17 +133,24 @@ async function takeIncident(id) {
 
 list.addEventListener('pointerdown', (event) => {
   const button = event.target.closest('[data-testid="ack"]');
-  pressedId = button ? button.dataset.id : null;
+  if (!button) return;
+  // The row the pointer goes down on is the one the person means, even if the
+  // list moves before the pointer comes up. The confirm names it, so the
+  // person can see what they are taking.
+  pressedId = button.dataset.id;
+  openConfirm(pressedId);
+});
+
+list.addEventListener('pointerup', () => {
+  pressedId = null;
 });
 
 list.addEventListener('click', (event) => {
+  if (!confirmBox.hidden) return; // the confirm is already open
   const button = event.target.closest('[data-testid="ack"]');
   if (!button) return;
-  // The row the pointer went down on is the one the person means, even if the
-  // list moved before the pointer came up.
-  const id = pressedId ?? button.dataset.id;
-  pressedId = null;
-  openConfirm(id);
+  // A key press on a focused button: no pointer went down on it.
+  openConfirm(button.dataset.id);
 });
 
 confirmAck.addEventListener('click', () => {
