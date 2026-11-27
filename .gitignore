@@ -6,3 +6,7 @@ app/config.js
 
 # Logs and notes from the solve.
 *.log
+
+# This repo keeps the plan and the issues it delivers, so the work is readable
+# on its own. (The machine-wide ignore file drops every *.md.)
+!*.md
