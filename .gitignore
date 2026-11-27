@@ -1,0 +1,8 @@
+# Build output.
+dist/
+
+# The night's session token: it lives on the deployed board, not in the repo.
+app/config.js
+
+# Logs and notes from the solve.
+*.log
