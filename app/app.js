@@ -125,17 +125,18 @@ list.addEventListener('pointerdown', (event) => {
 });
 
 list.addEventListener('pointerup', (event) => {
-  const id = pressedId;
+  // The ack takes the button that is under the pointer when the pointer comes
+  // up: that is the button a click lands on.
+  const button = event.target.closest('[data-testid="ack"]');
+  const id = button?.dataset.id ?? null;
+  console.info('release', id, 'pressed', pressedId);
   pressedId = null;
-  if (!id) return;
-  // Released off the list: that is not a click on the button.
-  if (!list.contains(event.target)) return;
   takenByPointerAt = Date.now();
-  console.info('release', id, 'on', event.target.dataset?.id ?? event.target.tagName);
-  takeIncident(id);
+  takeIncident(id, button);
 });
 
 list.addEventListener('click', async (event) => {
+  // A key press on a focused button, with no pointer involved.
   if (Date.now() - takenByPointerAt < 1000) return;
   const button = event.target.closest('[data-testid="ack"]');
   await takeIncident(button?.dataset.id ?? null, button);
