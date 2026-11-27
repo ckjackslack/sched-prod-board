@@ -7,21 +7,22 @@ const list = document.querySelector('[data-testid="incident-list"]');
 const loader = document.querySelector('[data-testid="loader"]');
 const empty = document.querySelector('[data-testid="empty"]');
 const updated = document.querySelector('[data-testid="updated"]');
+const confirmBox = document.querySelector('[data-testid="confirm"]');
+const confirmText = document.querySelector('[data-testid="confirm-text"]');
+const confirmAck = document.querySelector('[data-testid="confirm-ack"]');
+const confirmCancel = document.querySelector('[data-testid="confirm-cancel"]');
 
-/** Every incident we know about, newest copy of each. */
+/** Every incident the feed has told us about, in the order it told us. */
 const incidents = new Map();
+/** One row element per incident. A row is never rebuilt and never moved, so a
+ *  refresh cannot pull a button out from under the pointer. */
+const rows = new Map();
 /** Incidents taken on this board. */
 const acked = new Set();
-/** One row element per incident, so a refresh never pulls a button out from
- *  under the pointer. */
-const rows = new Map();
-
-/** The row the pointer went down on. A refresh can move the list between the
- *  press and the release, so the ack belongs to the row that was pressed. */
+/** The incident the confirm names. */
+let pending = null;
+/** The incident the pointer went down on. */
 let pressedId = null;
-/** Set when the pointer already took an incident, so the click that follows
- *  does not take it a second time. */
-let takenByPointerAt = 0;
 
 function esc(value) {
   return String(value).replace(
@@ -68,79 +69,90 @@ function updateRow(li, incident) {
   }
 }
 
-/** Newest first. */
-function ordered() {
-  return [...incidents.values()].sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt));
-}
-
-function render() {
-  const list_ = ordered();
-  for (const incident of list_) {
-    let li = rows.get(incident.id);
-    if (!li) {
-      li = rowElement(incident);
-      rows.set(incident.id, li);
-    }
-    updateRow(li, incident);
+/** Draw what the feed last told us. New incidents go to the top of the list;
+ *  rows that are already there are only updated in place. */
+function paint() {
+  const fresh = [...incidents.values()].filter((i) => !rows.has(i.id));
+  // The feed hands them over newest first; inserting each at the top keeps the
+  // newest arrival on top.
+  for (const incident of fresh.reverse()) {
+    const li = rowElement(incident);
+    rows.set(incident.id, li);
+    list.insertBefore(li, list.firstChild);
   }
+
+  for (const incident of incidents.values()) updateRow(rows.get(incident.id), incident);
+
   for (const [id, li] of rows) {
     if (!incidents.has(id)) {
       li.remove();
       rows.delete(id);
     }
   }
-  // One row per incident, newest first.
-  for (const incident of list_) list.appendChild(rows.get(incident.id));
 
-  empty.hidden = list_.length > 0;
+  empty.hidden = incidents.size > 0;
   if (updated) updated.textContent = new Date().toTimeString().slice(0, 8);
 }
 
 async function refresh() {
   const page = await fetchIncidents();
+  incidents.clear();
   for (const incident of page.incidents) incidents.set(incident.id, incident);
-  render();
+  paint();
   // The loader has done its job: it goes as soon as the incidents are on screen.
   loader?.remove();
 }
 
-async function takeIncident(id, button) {
+/** The confirm names the incident, so the person sees what they are taking. */
+function openConfirm(id) {
+  const incident = incidents.get(id);
+  pending = id;
+  confirmText.textContent = incident
+    ? `Take ${incident.id}? ${incident.service} · ${incident.region} · ${incident.summary}`
+    : `Take ${id}?`;
+  confirmBox.hidden = false;
+}
+
+function closeConfirm() {
+  pending = null;
+  confirmBox.hidden = true;
+  confirmText.textContent = '';
+}
+
+async function takeIncident(id) {
   if (!id) return;
-  if (button) button.disabled = true;
   try {
     const reply = await ack(id);
     acked.add(id);
     console.info('acked', reply.id, reply.ackedAt, reply.receipt);
   } catch (err) {
     console.error('ack failed', id, err);
-    if (button) button.disabled = false;
   }
-  render();
+  paint();
 }
 
 list.addEventListener('pointerdown', (event) => {
   const button = event.target.closest('[data-testid="ack"]');
   pressedId = button ? button.dataset.id : null;
-  console.info('press', pressedId);
 });
 
-list.addEventListener('pointerup', (event) => {
-  // The ack takes the button that is under the pointer when the pointer comes
-  // up: that is the button a click lands on.
+list.addEventListener('click', (event) => {
   const button = event.target.closest('[data-testid="ack"]');
-  const id = button?.dataset.id ?? null;
-  console.info('release', id, 'pressed', pressedId);
+  if (!button) return;
+  // The row the pointer went down on is the one the person means, even if the
+  // list moved before the pointer came up.
+  const id = pressedId ?? button.dataset.id;
   pressedId = null;
-  takenByPointerAt = Date.now();
-  takeIncident(id, button);
+  openConfirm(id);
 });
 
-list.addEventListener('click', async (event) => {
-  // A key press on a focused button, with no pointer involved.
-  if (Date.now() - takenByPointerAt < 1000) return;
-  const button = event.target.closest('[data-testid="ack"]');
-  await takeIncident(button?.dataset.id ?? null, button);
+confirmAck.addEventListener('click', () => {
+  const id = pending;
+  closeConfirm();
+  takeIncident(id);
 });
+
+confirmCancel.addEventListener('click', closeConfirm);
 
 try {
   await refresh();

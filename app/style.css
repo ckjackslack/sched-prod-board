@@ -17,3 +17,9 @@ button[data-testid="ack"]:hover { background: #f0f0f3; }
 button[data-testid="ack"]:disabled { opacity: 0.5; cursor: default; }
 .acked { color: #0a7d33; font-weight: 600; }
 .row.taken { background: #f4fbf6; }
+.confirm { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: #1d1d1f; color: #fff; }
+.confirm[hidden] { display: none; }
+.confirm-text { margin: 0; font-weight: 600; }
+.confirm-actions { margin-left: auto; display: flex; gap: 8px; }
+.confirm button { font: inherit; padding: 4px 12px; border: 1px solid #555; border-radius: 6px; background: #333; color: #fff; cursor: pointer; }
+.confirm [data-testid="confirm-ack"] { background: #fff; color: #1d1d1f; }
