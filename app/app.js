@@ -83,13 +83,21 @@ function ordered() {
 
 function render() {
   const list_ = ordered();
+  // One row per incident, newest first. A row that is already in place is
+  // left where it is: the board never pulls a row out from under the pointer.
+  let previous = null;
   for (const incident of list_) {
     let li = rows.get(incident.id);
     if (!li) {
       li = rowElement(incident);
       rows.set(incident.id, li);
+      updateRow(li, incident);
+    } else {
+      updateRow(li, incident);
     }
-    updateRow(li, incident);
+    const anchor = previous ? previous.nextElementSibling : list.firstElementChild;
+    if (li !== anchor) list.insertBefore(li, anchor);
+    previous = li;
   }
   for (const [id, li] of rows) {
     if (!incidents.has(id)) {
@@ -97,8 +105,6 @@ function render() {
       rows.delete(id);
     }
   }
-  // One row per incident, newest first.
-  for (const incident of list_) list.appendChild(rows.get(incident.id));
 
   empty.hidden = list_.length > 0 || waiting.size > 0;
 
