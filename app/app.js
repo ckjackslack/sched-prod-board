@@ -7,22 +7,29 @@ const list = document.querySelector('[data-testid="incident-list"]');
 const loader = document.querySelector('[data-testid="loader"]');
 const empty = document.querySelector('[data-testid="empty"]');
 const updated = document.querySelector('[data-testid="updated"]');
-const confirmBox = document.querySelector('[data-testid="confirm"]');
-const confirmText = document.querySelector('[data-testid="confirm-text"]');
-const confirmAck = document.querySelector('[data-testid="confirm-ack"]');
-const confirmCancel = document.querySelector('[data-testid="confirm-cancel"]');
+const newBar = document.querySelector('[data-testid="new-bar"]');
 
-/** Every incident the feed has told us about, in the order it told us. */
+/** The incidents on the board. The list holds still: it only changes when the
+ *  person asks for what is waiting. */
 const incidents = new Map();
-/** One row element per incident. A row is never rebuilt and never moved, so a
- *  refresh cannot pull a button out from under the pointer. */
-const rows = new Map();
+/** Incidents that arrived while the board was on screen. They wait behind the
+ *  "N new" bar until the person brings them in. */
+const waiting = new Map();
 /** Incidents taken on this board. */
 const acked = new Set();
-/** The incident the confirm names. */
-let pending = null;
-/** The incident the pointer went down on. */
+/** True until the first answer of the incidents API is in: the incidents of
+ *  that answer are the list the board opens with. */
+let opened = false;
+/** One row element per incident, so a refresh never pulls a button out from
+ *  under the pointer. */
+const rows = new Map();
+
+/** The row the pointer went down on. A refresh can move the list between the
+ *  press and the release, so the ack belongs to the row that was pressed. */
 let pressedId = null;
+/** Set when the pointer already took an incident, so the click that follows
+ *  does not take it a second time. */
+let takenByPointerAt = 0;
 
 function esc(value) {
   return String(value).replace(
@@ -69,97 +76,106 @@ function updateRow(li, incident) {
   }
 }
 
-/** Draw what the feed last told us. New incidents go to the top of the list;
- *  rows that are already there are only updated in place. */
-function paint() {
-  const fresh = [...incidents.values()].filter((i) => !rows.has(i.id));
-  // The feed hands them over newest first; inserting each at the top keeps the
-  // newest arrival on top.
-  for (const incident of fresh.reverse()) {
-    const li = rowElement(incident);
-    rows.set(incident.id, li);
-    list.insertBefore(li, list.firstChild);
+/** Newest first. */
+function ordered() {
+  return [...incidents.values()].sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt));
+}
+
+function render() {
+  const list_ = ordered();
+  for (const incident of list_) {
+    let li = rows.get(incident.id);
+    if (!li) {
+      li = rowElement(incident);
+      rows.set(incident.id, li);
+    }
+    updateRow(li, incident);
   }
-
-  for (const incident of incidents.values()) updateRow(rows.get(incident.id), incident);
-
   for (const [id, li] of rows) {
     if (!incidents.has(id)) {
       li.remove();
       rows.delete(id);
     }
   }
+  // One row per incident, newest first.
+  for (const incident of list_) list.appendChild(rows.get(incident.id));
 
-  empty.hidden = incidents.size > 0;
+  empty.hidden = list_.length > 0 || waiting.size > 0;
+
+  // The bar says how many incidents are waiting to come in.
+  if (newBar) {
+    const n = waiting.size;
+    newBar.hidden = n === 0;
+    newBar.textContent = `${n} new`;
+  }
+
   if (updated) updated.textContent = new Date().toTimeString().slice(0, 8);
 }
 
 async function refresh() {
   const page = await fetchIncidents();
-  incidents.clear();
-  for (const incident of page.incidents) incidents.set(incident.id, incident);
-  paint();
+  for (const incident of page.incidents) {
+    if (incidents.has(incident.id) || waiting.has(incident.id)) continue;
+    // The list holds still: an incident that arrives while the board is on
+    // screen waits behind the bar instead of pushing the rows down.
+    if (opened) waiting.set(incident.id, incident);
+    else incidents.set(incident.id, incident);
+  }
+  opened = true;
+  render();
   // The loader has done its job: it goes as soon as the incidents are on screen.
   loader?.remove();
 }
 
-/** The confirm names the incident, so the person sees what they are taking. */
-function openConfirm(id) {
-  const incident = incidents.get(id);
-  pending = id;
-  confirmText.textContent = incident
-    ? `Take ${incident.id}? ${incident.service} · ${incident.region} · ${incident.summary}`
-    : `Take ${id}?`;
-  confirmBox.hidden = false;
-}
-
-function closeConfirm() {
-  pending = null;
-  confirmBox.hidden = true;
-  confirmText.textContent = '';
-}
-
-async function takeIncident(id) {
+async function takeIncident(id, button) {
   if (!id) return;
+  if (button) button.disabled = true;
   try {
     const reply = await ack(id);
     acked.add(id);
     console.info('acked', reply.id, reply.ackedAt, reply.receipt);
   } catch (err) {
     console.error('ack failed', id, err);
+    if (button) button.disabled = false;
   }
-  paint();
+  render();
 }
 
 list.addEventListener('pointerdown', (event) => {
   const button = event.target.closest('[data-testid="ack"]');
-  if (!button) return;
-  // The row the pointer goes down on is the one the person means, even if the
-  // list moves before the pointer comes up. The confirm names it, so the
-  // person can see what they are taking.
-  pressedId = button.dataset.id;
-  openConfirm(pressedId);
+  pressedId = button ? button.dataset.id : null;
+  console.info('press', pressedId);
 });
 
-list.addEventListener('pointerup', () => {
-  pressedId = null;
-});
-
-list.addEventListener('click', (event) => {
-  if (!confirmBox.hidden) return; // the confirm is already open
+list.addEventListener('pointerup', (event) => {
+  // The ack stays with the row the pointer went down on. The list holds still,
+  // and if the person brings the waiting incidents in, the row the pointer was
+  // on keeps the ack.
   const button = event.target.closest('[data-testid="ack"]');
-  if (!button) return;
-  // A key press on a focused button: no pointer went down on it.
-  openConfirm(button.dataset.id);
+  const id = pressedId ?? button?.dataset.id ?? null;
+  const target = button && button.dataset.id === id ? button : null;
+  console.info('release', id, 'pressed', pressedId);
+  pressedId = null;
+  takenByPointerAt = Date.now();
+  takeIncident(id, target);
 });
 
-confirmAck.addEventListener('click', () => {
-  const id = pending;
-  closeConfirm();
-  takeIncident(id);
+list.addEventListener('click', async (event) => {
+  // A key press on a focused button, with no pointer involved.
+  if (Date.now() - takenByPointerAt < 1000) return;
+  const button = event.target.closest('[data-testid="ack"]');
+  await takeIncident(button?.dataset.id ?? null, button);
 });
 
-confirmCancel.addEventListener('click', closeConfirm);
+// The bar brings the waiting incidents in, at the top of the list.
+newBar?.addEventListener('click', () => {
+  if (waiting.size === 0) return;
+  const ids = [...waiting.keys()];
+  for (const [id, incident] of waiting) incidents.set(id, incident);
+  waiting.clear();
+  console.info('brought in', ids.join(' '));
+  render();
+});
 
 try {
   await refresh();

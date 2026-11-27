@@ -15,6 +15,9 @@
     </header>
     <main data-testid="board">
       <p data-testid="loader" class="loader">loading incidents…</p>
+      <div class="new-slot">
+        <button data-testid="new-bar" type="button" hidden>0 new</button>
+      </div>
       <p data-testid="empty" class="empty" hidden>no incidents right now</p>
       <ul data-testid="incident-list" class="list"></ul>
     </main>
@@ -22,12 +25,5 @@
       <span class="foot-left">sched-prod incident board</span>
       <span class="foot-right">updated <span data-testid="updated">—</span> · build <span data-testid="build-sha">__BUILD_SHA__</span></span>
     </footer>
-    <div data-testid="confirm" class="confirm" hidden>
-      <p class="confirm-text" data-testid="confirm-text"></p>
-      <span class="confirm-actions">
-        <button data-testid="confirm-ack" type="button">Take it</button>
-        <button data-testid="confirm-cancel" type="button">Cancel</button>
-      </span>
-    </div>
   </body>
 </html>

@@ -12,14 +12,12 @@ footer { color: #777; font-size: 13px; display: flex; gap: 16px; justify-content
 .foot-right { font-family: ui-monospace, monospace; }
 .loader { color: #666; margin: 0 0 8px; }
 .empty { color: #666; margin: 0 0 8px; }
+/* The bar keeps its place, so the list never moves when it appears. */
+.new-slot { height: 30px; max-width: 960px; display: flex; align-items: center; justify-content: center; }
+button[data-testid="new-bar"] { font: inherit; padding: 3px 14px; border: 1px solid #b3cdb8; border-radius: 999px; background: #eaf5ec; color: #0a7d33; cursor: pointer; }
+button[data-testid="new-bar"]:hover { background: #dcefe0; }
 button[data-testid="ack"] { font: inherit; padding: 4px 12px; border: 1px solid #c7c7cc; border-radius: 6px; background: #fff; cursor: pointer; }
 button[data-testid="ack"]:hover { background: #f0f0f3; }
 button[data-testid="ack"]:disabled { opacity: 0.5; cursor: default; }
 .acked { color: #0a7d33; font-weight: 600; }
 .row.taken { background: #f4fbf6; }
-.confirm { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 16px; align-items: center; padding: 12px 24px; background: #1d1d1f; color: #fff; }
-.confirm[hidden] { display: none; }
-.confirm-text { margin: 0; font-weight: 600; }
-.confirm-actions { margin-left: auto; display: flex; gap: 8px; }
-.confirm button { font: inherit; padding: 4px 12px; border: 1px solid #555; border-radius: 6px; background: #333; color: #fff; cursor: pointer; }
-.confirm [data-testid="confirm-ack"] { background: #fff; color: #1d1d1f; }
