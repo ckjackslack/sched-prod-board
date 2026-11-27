@@ -12,6 +12,13 @@ const updated = document.querySelector('[data-testid="updated"]');
 const incidents = new Map();
 /** Incidents taken on this board. */
 const acked = new Set();
+/** One row element per incident, so a refresh never pulls a button out from
+ *  under the pointer. */
+const rows = new Map();
+
+/** The row the pointer went down on. A refresh can move the list between the
+ *  press and the release, so the ack belongs to the row that was pressed. */
+let pressedId = null;
 
 function esc(value) {
   return String(value).replace(
@@ -20,33 +27,69 @@ function esc(value) {
   );
 }
 
-function rowHtml(incident) {
+function rowElement(incident) {
+  const li = document.createElement('li');
+  li.dataset.testid = 'incident-row';
+  li.dataset.id = incident.id;
+  li.className = 'row';
+  li.innerHTML = `
+    <span class="id"></span>
+    <span class="sev"></span>
+    <span class="what"></span>
+    <time></time>
+    <span class="take"></span>`;
+  return li;
+}
+
+function updateRow(li, incident) {
   const taken = acked.has(incident.id);
+  li.className = `row ${incident.severity}${taken ? ' taken' : ''}`;
+  li.querySelector('.id').textContent = incident.id;
+  li.querySelector('.sev').textContent = incident.severity;
+  li.querySelector('.what').textContent =
+    `${incident.service} · ${incident.region} · ${incident.summary}`;
+
   const local = formatLocal(incident.openedAt);
-  return `<li data-testid="incident-row" data-id="${esc(incident.id)}" class="row ${esc(incident.severity)}${taken ? ' taken' : ''}">
-    <span class="id">${esc(incident.id)}</span>
-    <span class="sev">${esc(incident.severity)}</span>
-    <span class="what">${esc(incident.service)} · ${esc(incident.region)} · ${esc(incident.summary)}</span>
-    <time datetime="${esc(incident.openedAt)}" data-local="${esc(local.iso)}" title="${esc(incident.openedAt)}">${esc(local.text)}</time>
-    ${
-      taken
-        ? '<span data-testid="acked" class="acked">acked</span>'
-        : `<button data-testid="ack" type="button" data-id="${esc(incident.id)}">Ack</button>`
-    }
-  </li>`;
+  const time = li.querySelector('time');
+  time.setAttribute('datetime', incident.openedAt);
+  time.setAttribute('data-local', local.iso);
+  time.textContent = local.text;
+
+  // The button is only rebuilt when the row changes state, so a refresh never
+  // replaces the button under the pointer.
+  const take = li.querySelector('.take');
+  if (taken && !take.querySelector('[data-testid="acked"]')) {
+    take.innerHTML = '<span data-testid="acked" class="acked">acked</span>';
+  } else if (!taken && !take.querySelector('[data-testid="ack"]')) {
+    take.innerHTML = `<button data-testid="ack" type="button" data-id="${esc(incident.id)}">Ack</button>`;
+  }
 }
 
 /** Newest first. */
 function ordered() {
-  return [...incidents.values()].sort(
-    (a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt),
-  );
+  return [...incidents.values()].sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt));
 }
 
 function render() {
-  const rows = ordered();
-  list.innerHTML = rows.map(rowHtml).join('');
-  empty.hidden = rows.length > 0;
+  const list_ = ordered();
+  for (const incident of list_) {
+    let li = rows.get(incident.id);
+    if (!li) {
+      li = rowElement(incident);
+      rows.set(incident.id, li);
+    }
+    updateRow(li, incident);
+  }
+  for (const [id, li] of rows) {
+    if (!incidents.has(id)) {
+      li.remove();
+      rows.delete(id);
+    }
+  }
+  // One row per incident, newest first.
+  for (const incident of list_) list.appendChild(rows.get(incident.id));
+
+  empty.hidden = list_.length > 0;
   if (updated) updated.textContent = new Date().toTimeString().slice(0, 8);
 }
 
@@ -58,18 +101,24 @@ async function refresh() {
   loader?.remove();
 }
 
+list.addEventListener('pointerdown', (event) => {
+  const button = event.target.closest('[data-testid="ack"]');
+  pressedId = button ? button.dataset.id : null;
+});
+
 list.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-testid="ack"]');
-  if (!button) return;
-  const id = button.dataset.id;
-  button.disabled = true;
+  const id = pressedId ?? button?.dataset.id ?? null;
+  pressedId = null;
+  if (!id) return;
+  if (button) button.disabled = true;
   try {
     const reply = await ack(id);
     acked.add(id);
     console.info('acked', reply.id, reply.ackedAt, reply.receipt);
   } catch (err) {
     console.error('ack failed', id, err);
-    button.disabled = false;
+    if (button) button.disabled = false;
   }
   render();
 });
